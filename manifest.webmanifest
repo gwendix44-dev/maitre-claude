@@ -1,6 +1,6 @@
 {
-  "name": "Maître Claude",
-  "short_name": "Maître Claude",
+  "name": "Pilote",
+  "short_name": "Pilote",
   "description": "Apprendre à piloter Claude avec des exercices concrets.",
   "lang": "fr",
   "start_url": "./",
