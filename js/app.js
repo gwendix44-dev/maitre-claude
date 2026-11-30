@@ -1,8 +1,8 @@
-/* Maître Claude — logique de l'appli. Aucune dépendance. Données stockées dans le navigateur. */
+/* Pilote — logique de l'appli. Aucune dépendance. Données stockées dans le navigateur. */
 (function () {
   "use strict";
   const D = window.DATA;
-  const KEY = "maitre-claude-v1";
+  const KEY = "maitre-claude-v1"; /* clé historique conservée pour ne pas perdre la progression déjà enregistrée */
   const $ = (s, r = document) => r.querySelector(s);
   const main = $("#main");
 
@@ -149,7 +149,7 @@
   views.home = () => {
     const st = streak(); const due = dueReviews(); const nextL = allLessons.find((l) => !S.done[l.id]);
     const defiDone = !!S.defi[weekKey()];
-    return `<div class="view">${header("Maître Claude")}
+    return `<div class="view">${header("Pilote")}
       <div class="hello"><h1>Qu'est-ce que tu veux maîtriser aujourd'hui ?</h1>
       <p>Choisis un objectif. L'appli te guide leçon courte, exercice, quiz.</p>
       <div class="streak"><span><b>${st}</b>${plural(st, "jour d'affilée", "jours d'affilée")}</span><span><b>${doneCount()}</b>sur ${allLessons.length} leçons</span></div></div>
@@ -366,8 +366,8 @@
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-go]:not(button)")) { e.preventDefault(); location.hash = e.target.dataset.go; } });
 
   function exportData() {
-    const blob = new Blob([JSON.stringify({ app: "maitre-claude", version: 1, data: S }, null, 2)], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "maitre-claude-sauvegarde-" + today() + ".json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast("Sauvegarde téléchargée");
+    const blob = new Blob([JSON.stringify({ app: "pilote", version: 1, data: S }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "pilote-sauvegarde-" + today() + ".json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast("Sauvegarde téléchargée");
   }
   function importData(file) {
     if (!file) return;
@@ -375,10 +375,10 @@
     r.onload = () => {
       try {
         const j = JSON.parse(r.result);
-        if (j.app !== "maitre-claude" || typeof j.data !== "object" || j.data === null) throw new Error("format");
+        if (!["pilote", "maitre-claude"].includes(j.app) || typeof j.data !== "object" || j.data === null) throw new Error("format");
         if (!confirm("Remplacer tes données actuelles par celles de ce fichier ?")) return;
         S = Object.assign(blank(), j.data); save(); applyTheme(); toast("Données importées"); location.hash = "#/";
-      } catch (err) { toast("Fichier non reconnu : choisis une sauvegarde Maître Claude."); }
+      } catch (err) { toast("Fichier non reconnu : choisis une sauvegarde Pilote."); }
     };
     r.onerror = () => toast("Lecture du fichier impossible.");
     r.readAsText(file);
