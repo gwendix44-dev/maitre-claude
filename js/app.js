@@ -12,6 +12,7 @@
   const today = () => new Date().toLocaleDateString("sv-SE");
   const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
   const uid = () => Math.random().toString(36).slice(2, 10);
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const plural = (n, un, plus) => (n > 1 ? plus : un);
 
   const ICON = {
@@ -31,7 +32,7 @@
   const svg = (n, extra = "") => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${ICON[n]}</svg>`;
 
   /* ---------- État ---------- */
-  const blank = () => ({ done: {}, exo: {}, prompts: [], journal: [], check: {}, activity: [], defi: {}, theme: "auto" });
+  const blank = () => ({ done: {}, exo: {}, prompts: [], journal: [], check: {}, activity: [], defi: {}, cards: {}, proj: {}, theme: "auto" });
   let S = blank();
   try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* stockage indisponible */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Impossible de sauvegarder : le stockage du navigateur est bloqué."); } };
@@ -59,6 +60,7 @@
       return d && daysBetween(d.last, today()) >= INTERVALS[Math.min(d.reviews, INTERVALS.length - 1)];
     });
   }
+  const projDone = (p) => (S.proj[p.id] || []).filter(Boolean).length;
   const weekKey = () => String(Math.floor(Date.now() / 6048e5));
   const defiText = () => D.defis[Number(weekKey()) % D.defis.length];
 
@@ -71,7 +73,8 @@
       { id: "b4", t: "Ligne 3 bouclée", d: "Module Claude Code", ok: modProgress(D.modules[2]) === D.modules[2].lessons.length },
       { id: "b5", t: "Trois jours d'affilée", d: "Série de 3 jours", ok: st >= 3 },
       { id: "b6", t: "Une semaine", d: "Série de 7 jours", ok: st >= 7 },
-      { id: "b7", t: "Collectionneur", d: "5 prompts enregistrés", ok: S.prompts.length >= 5 }
+      { id: "b7", t: "Collectionneur", d: "5 prompts enregistrés", ok: S.prompts.length >= 5 },
+      { id: "b8", t: "Mission accomplie", d: "Terminer un mini-projet", ok: D.projets.some((p) => projDone(p) === p.etapes.length) }
     ];
   }
 
@@ -101,34 +104,42 @@
   }
 
   /* ---------- Carte du réseau ---------- */
-  const SHORT = { "1.1": "Tokens", "1.2": "Contexte", "1.3": "Limites", "2.1": "Prompt", "2.2": "Exemples", "2.3": "Itérer", "3.1": "Claude Code", "3.2": "CLAUDE.md", "3.3": "Mode plan" };
+  const SHORT = { "1.1": "Tokens", "1.2": "Contexte", "1.3": "Limites", "1.4": "Modèles", "1.5": "Sécurité", "2.1": "Prompt", "2.2": "Exemples", "2.3": "Itérer", "2.4": "Projets", "2.5": "Outils web", "2.6": "Plateformes", "3.1": "Claude Code", "3.2": "CLAUDE.md", "3.3": "Mode plan", "3.4": "GitHub", "3.5": "Bugs", "3.6": "Tests" };
   function mapSvg() {
-    const W = 360, xs = [64, 180, 296], rowH = 150, top = 72;
+    const W = 360, xs = [64, 180, 296], rowH = 104, headH = 52;
     const next = allLessons.find((l) => !S.done[l.id]);
-    let out = `<svg class="map" viewBox="0 0 ${W} ${top + rowH * 3 + 40}" role="group" aria-label="Carte des trois lignes de formation">`;
+    let y = 44, body = "", prevEnd = null;
     D.modules.forEach((m, i) => {
-      const y = top + i * rowH; const c = lineVar(m.ligne);
-      out += `<text class="line-name" x="24" y="${y - 34}" style="fill:${c}">Ligne ${i + 1}, ${esc(m.court)}</text>`;
-      out += `<path class="rail todo" d="M${xs[0]} ${y}H${xs[2]}" style="stroke:${c}"/>`;
-      let last = -1; m.lessons.forEach((l, k) => { if (S.done[l.id] && last === k - 1) last = k; });
-      if (last >= 0) out += `<path class="rail" d="M${xs[0]} ${y}H${xs[last]}" style="stroke:${c}"/>`;
-      if (i < D.modules.length - 1) {
-        const y2 = y + rowH;
-        out += `<path d="M${xs[2] + 34} ${y + 6}V${y2 - 6}" fill="none" stroke="var(--line)" stroke-width="3" stroke-dasharray="1 8" stroke-linecap="round"/>`;
+      const c = lineVar(m.ligne);
+      body += `<text class="line-name" x="24" y="${y}" style="fill:${c}">Ligne ${i + 1}, ${esc(m.court)}</text>`;
+      y += headH - 14;
+      let lastDone = -1; m.lessons.forEach((l, k) => { if (S.done[l.id] && lastDone === k - 1) lastDone = k; });
+      const rows = Math.ceil(m.lessons.length / 3);
+      if (prevEnd !== null) body += `<path d="M338 ${prevEnd}V${y}" fill="none" stroke="var(--line)" stroke-width="3" stroke-dasharray="1 8" stroke-linecap="round"/>`;
+      for (let r = 0; r < rows; r++) {
+        const a = r * 3, b = Math.min(a + 2, m.lessons.length - 1); const cnt = b - a;
+        body += `<path class="rail todo" d="M${xs[0]} ${y}H${xs[cnt]}" style="stroke:${c}"/>`;
+        if (lastDone >= a) body += `<path class="rail" d="M${xs[0]} ${y}H${xs[Math.min(lastDone, b) - a]}" style="stroke:${c}"/>`;
+        if (r < rows - 1) {
+          const y2 = y + rowH; const d = `M${xs[2]} ${y}H328Q338 ${y} 338 ${y + 10}V${y2 - 10}Q338 ${y2} 328 ${y2}H${xs[0]}`;
+          body += `<path class="rail todo" d="${d}" style="stroke:${c}"/>`;
+          if (lastDone > b) body += `<path class="rail" d="${d}" style="stroke:${c}"/>`;
+        }
+        for (let k = a; k <= b; k++) {
+          const l = m.lessons[k]; const done = !!S.done[l.id]; const isNext = next && next.id === l.id; const x = xs[k - a];
+          body += `<g class="st ${done ? "done" : ""}" style="--c:${c}" tabindex="0" role="link" data-go="#/lecon/${l.id}" aria-label="Leçon ${l.id}, ${esc(l.titre)}${done ? ", terminée" : isNext ? ", prochaine étape" : ""}">
+            <circle class="o" cx="${x}" cy="${y}" r="${isNext ? 17 : 14}" style="stroke:${c}"/><circle class="i" cx="${x}" cy="${y}" r="${done ? 8 : isNext ? 6 : 0}" ${isNext && !done ? `style="fill:${c}"` : ""}/>
+            <rect x="${x - 40}" y="${y - 28}" width="80" height="84" fill="transparent"/>
+            <text x="${x}" y="${y + 36}" text-anchor="middle">${esc(SHORT[l.id])}</text><text class="sub" x="${x}" y="${y + 52}" text-anchor="middle">${l.id}</text></g>`;
+        }
+        if (r < rows - 1) y += rowH;
       }
-      m.lessons.forEach((l, k) => {
-        const done = !!S.done[l.id]; const isNext = next && next.id === l.id; const x = xs[k];
-        out += `<g class="st ${done ? "done" : ""}" style="--c:${c}" tabindex="0" role="link" data-go="#/lecon/${l.id}" aria-label="Leçon ${l.id}, ${esc(l.titre)}${done ? ", terminée" : isNext ? ", prochaine étape" : ""}">
-          <circle class="o" cx="${x}" cy="${y}" r="${isNext ? 17 : 14}" style="stroke:${c}"/><circle class="i" cx="${x}" cy="${y}" r="${done ? 8 : isNext ? 6 : 0}" ${isNext && !done ? `style="fill:${c}"` : ""}/>
-          <rect x="${x - 40}" y="${y - 30}" width="80" height="80" fill="transparent"/>
-          <text x="${x}" y="${y + 38}" text-anchor="middle">${esc(SHORT[l.id])}</text><text class="sub" x="${x}" y="${y + 54}" text-anchor="middle">${l.id}</text></g>`;
-      });
+      prevEnd = y + 10; y += rowH - 6;
     });
-    const y = top + rowH * 3 - 40;
-    out += `<text class="line-name" x="24" y="${y - 6}" style="fill:var(--ink-3)">Lignes 4 à 8, en version 2</text>`;
-    out += `<path d="M64 ${y + 24}H296" fill="none" stroke="var(--line)" stroke-width="6" stroke-linecap="round" stroke-dasharray="1 12"/>`;
-    out += `<text x="24" y="${y + 56}" style="fill:var(--ink-3);font:400 13px var(--f-text)">Skills et plugins, agents, contenu, applis pro, idées</text></svg>`;
-    return out;
+    body += `<text class="line-name" x="24" y="${y}" style="fill:var(--ink-3)">Lignes suivantes, en préparation</text>`;
+    body += `<path d="M64 ${y + 24}H296" fill="none" stroke="var(--line)" stroke-width="6" stroke-linecap="round" stroke-dasharray="1 12"/>`;
+    body += `<text x="24" y="${y + 56}" style="fill:var(--ink-3);font:400 13px var(--f-text)">Skills et plugins, agents, contenu, applis pro, idées</text>`;
+    return `<svg class="map" viewBox="0 0 ${W} ${y + 72}" role="group" aria-label="Carte des trois lignes de formation">${body}</svg>`;
   }
 
   /* ---------- Vues ---------- */
@@ -158,7 +169,7 @@
   views.lecon = (id, q) => {
     const L = lessonById(id); if (!L) return views.notfound();
     const review = q.get("r") === "1"; const total = L.sections.length + 2;
-    if (!LS || LS.id !== id) LS = { id, step: review ? total - 1 : 0, ans: {} };
+    if (!LS || LS.id !== id) LS = { id, step: review ? total - 1 : 0, ans: {}, perm: L.quiz.map((qq) => shuffle(qq.o.map((_, j) => j))) };
     const c = lineVar(L.mod.ligne); const step = LS.step; let body = "", actions = "";
     if (step < L.sections.length) {
       body = `<p class="kicker">Leçon ${L.id}, ${L.duree} min</p><h1 style="font-size:clamp(30px,7vw,44px)">${esc(L.titre)}</h1><div class="lesson-body">${step === 0 ? `<p class="muted">${esc(L.objectif)}</p>` : ""}${L.sections[step]}</div>`;
@@ -171,7 +182,7 @@
       actions = `<button class="btn btn-primary" data-act="step" data-d="1">Passer au quiz ${svg("next")}</button>`;
     } else {
       const answered = Object.keys(LS.ans).length; const right = L.quiz.filter((qq, i) => LS.ans[i] === qq.b).length; const fin = answered === L.quiz.length;
-      body = `<p class="kicker">Quiz de deux minutes</p>${L.quiz.map((qq, i) => `<div class="q"><h3>${esc(qq.q)}</h3>${qq.o.map((o, j) => { const a = LS.ans[i]; const cls = a === undefined ? "" : j === qq.b ? "good" : j === a ? "bad" : ""; return `<button class="opt ${cls}" data-act="opt" data-q="${i}" data-o="${j}" ${a !== undefined ? "disabled" : ""}>${esc(o)}</button>`; }).join("")}${LS.ans[i] !== undefined ? `<p class="why">${esc(qq.e)}</p>` : ""}</div>`).join("")}`;
+      body = `<p class="kicker">Quiz, ${L.quiz.length} questions</p>${L.quiz.map((qq, i) => `<div class="q"><h3>${esc(qq.q)}</h3>${LS.perm[i].map((j) => { const o = qq.o[j]; const a = LS.ans[i]; const cls = a === undefined ? "" : j === qq.b ? "good" : j === a ? "bad" : ""; return `<button class="opt ${cls}" data-act="opt" data-q="${i}" data-o="${j}" ${a !== undefined ? "disabled" : ""}>${esc(o)}</button>`; }).join("")}${LS.ans[i] !== undefined ? `<p class="why">${esc(qq.e)}</p>` : ""}</div>`).join("")}`;
       if (fin) {
         const nx = allLessons[allLessons.findIndex((x) => x.id === L.id) + 1];
         body += `<div class="band" style="margin-top:32px"><h3>${right}/${L.quiz.length} ${right === L.quiz.length ? "Sans faute" : "À retenir pour la prochaine fois"}</h3><p class="muted">${S.done[L.id] ? "Leçon déjà terminée. Ta révision est enregistrée." : "Termine la leçon pour valider ta gare."}</p></div>`;
@@ -195,7 +206,7 @@
   views.glossaire = () => `<div class="view">${header("Glossaire")}<h1>Glossaire</h1><dl class="gloss">${Object.values(D.glossaire).sort((a, b) => a[0].localeCompare(b[0], "fr")).map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join("")}</dl></div>`;
 
   views.plus = () => {
-    const rows = [["#/bac", "Bac à sable de prompts", "Teste un prompt et vois ce qui lui manque."], ["#/galerie", "Avant et après", "Des demandes floues transformées en demandes pro."], ["#/tokens", "Calculateur de tokens", "Estime le poids d'un texte."], ["#/checklist", "Checklist qualité", "À passer avant de valider une appli."], ["#/carnet", "Carnet de bord", "Ce que tu as construit, ce qui a marché."], ["#/veille", "Veille", "Ce que le public cherche en ce moment."], ["#/recherche", "Recherche", "Dans les leçons, le glossaire et tes prompts."], ["#/reglages", "Réglages", "Thème, export et import de tes données."]];
+    const rows = [["#/projets", "Mini-projets", "Un livrable concret, étape par étape."], ["#/generateur", "Générateur de prompts", "Remplis cinq champs, copie le prompt."], ["#/cartes", "Cartes de révision", "Retiens le vocabulaire, au bon moment."], ["#/bac", "Bac à sable de prompts", "Teste un prompt et vois ce qui lui manque."], ["#/galerie", "Avant et après", "Des demandes floues transformées en demandes pro."], ["#/tokens", "Calculateur de tokens", "Estime le poids d'un texte."], ["#/checklist", "Checklist qualité", "À passer avant de valider une appli."], ["#/carnet", "Carnet de bord", "Ce que tu as construit, ce qui a marché."], ["#/veille", "Veille", "Ce que le public cherche en ce moment."], ["#/recherche", "Recherche", "Dans les leçons, le glossaire et tes prompts."], ["#/reglages", "Réglages", "Thème, export et import de tes données."]];
     return `<div class="view">${header("Plus")}<h1>Plus d'outils</h1><ul class="goals">${rows.map(([h, t, d]) => `<li><button class="goal" style="--c:var(--primary)" data-go="${h}"><span class="dot"></span><span><strong>${t}</strong><span class="d">${d}</span></span>${svg("next")}</button></li>`).join("")}</ul></div>`;
   };
 
@@ -226,6 +237,37 @@
   views.checklist = () => sub("Checklist qualité", `<p class="muted" style="margin-top:12px">À passer avant de valider n'importe quelle appli.</p><ul class="criteria" style="margin-top:16px">${D.checklist.map((t, i) => `<li><label><input type="checkbox" data-act="cl" data-i="${i}" ${S.check[i] ? "checked" : ""}><span>${esc(t)}</span></label></li>`).join("")}</ul><div class="actions"><button class="btn btn-line" data-act="cl-reset">Décocher pour une nouvelle appli</button></div>`);
 
   views.carnet = () => sub("Carnet de bord", `<details ${S.journal.length ? "" : "open"} style="margin-top:16px"><summary class="btn btn-line" style="list-style:none">Nouvelle note</summary><form data-form="journal" class="stack"><label class="f">Titre<input type="text" name="titre" required maxlength="80" placeholder="Ex. Appli voyages, version 1"></label><label class="f">Ce qui a marché, ce qui a échoué<textarea name="texte" required></textarea></label><button class="btn btn-primary" type="submit">Enregistrer</button></form></details>${S.journal.length === 0 ? `<div class="empty">${svg("book")}<p>Aucune note. Écris ce que tu construis et ce que tu apprends, ça servira pour la suite.</p></div>` : `<ul class="items" style="margin-top:24px">${S.journal.slice().reverse().map((j) => `<li><p class="small muted">${esc(j.date)}</p><h3>${esc(j.titre)}</h3><p style="white-space:pre-wrap">${esc(j.texte)}</p><button class="btn btn-quiet" data-act="del-j" data-id="${j.id}">${svg("trash")} Supprimer</button></li>`).join("")}</ul>`}`);
+
+  /* Générateur de prompts */
+  const GEN = [["contexte", "Contexte", "Je gère une chaîne sur… pour un public de…"], ["objectif", "Objectif", "Écris… Analyse… Propose…"], ["donnees", "Données", "Voici le texte ou les chiffres à utiliser"], ["format", "Format", "Liste de 5 points, 200 mots, tableau…"], ["contraintes", "Contraintes", "Ton direct, sans emoji, 60 caractères maximum…"]];
+  const genBuild = () => {
+    const lines = GEN.map(([k, n]) => { const el = $("#gen-" + k); return el && el.value.trim() ? n + " : " + el.value.trim() : ""; }).filter(Boolean);
+    if ($("#gen-ask") && $("#gen-ask").checked) lines.push("Si un point est ambigu, pose-moi des questions avant de répondre.");
+    return lines.join("\n");
+  };
+  function genUpdate() { const t = genBuild(); $("#genout").textContent = t || "Ton prompt apparaît ici."; $("#gen-btns").hidden = !t; }
+  views.generateur = () => sub("Générateur de prompts", `<p class="muted" style="margin-top:12px">Remplis ce que tu sais, les champs vides sont ignorés. Tu obtiens un prompt prêt à copier.</p>${GEN.map(([k, n, ph]) => `<label class="f" for="gen-${k}">${n}</label><textarea id="gen-${k}" data-gen style="min-height:88px" placeholder="${esc(ph)}"></textarea>`).join("")}<label class="row" style="gap:12px;margin-top:16px;cursor:pointer"><input class="check" id="gen-ask" data-gen type="checkbox"> Qu'il me pose des questions si c'est ambigu</label><h3 style="margin-top:24px">Ton prompt</h3><div class="promptbox" id="genout">Ton prompt apparaît ici.</div><div class="row" id="gen-btns" style="margin-top:16px" hidden><button class="btn btn-primary" data-act="gen-copy">${svg("copy")} Copier</button><button class="btn btn-line" data-act="gen-save">Garder dans mes prompts</button></div>`);
+
+  /* Mini-projets */
+  views.projets = (arg) => {
+    const p = D.projets.find((x) => x.id === arg);
+    if (!p) return sub("Mini-projets", `<p class="muted" style="margin-top:12px">Un livrable concret, étape par étape. Coche au fur et à mesure.</p><ul class="items" style="margin-top:24px">${D.projets.map((x) => { const n = projDone(x); return `<li style="--c:${lineVar(x.ligne)}"><button class="goal" data-go="#/projets/${x.id}" style="--c:${lineVar(x.ligne)}"><span class="dot"></span><span><strong>${esc(x.titre)}</strong><span class="d">${esc(x.resume)}</span><span class="d">${n}/${x.etapes.length} étapes</span></span>${svg("next")}</button></li>`; }).join("")}</ul>`);
+    const n = projDone(p); const ck = S.proj[p.id] || [];
+    return `<div class="view" style="--c:${lineVar(p.ligne)}"><div class="crumb"><button class="back" data-go="#/projets" aria-label="Retour aux projets">${svg("back")}</button><span class="muted">Mini-projets</span></div><h1 style="font-size:clamp(28px,6.5vw,40px)">${esc(p.titre)}</h1><p class="muted" style="margin-top:12px">${esc(p.resume)}</p><div class="gauge" role="progressbar" aria-valuenow="${n}" aria-valuemin="0" aria-valuemax="${p.etapes.length}" style="margin-top:16px"><i style="width:${(n / p.etapes.length) * 100}%"></i></div>
+      <ul class="criteria">${p.etapes.map((e, i) => `<li><label><input type="checkbox" data-act="pstep" data-p="${p.id}" data-i="${i}" ${ck[i] ? "checked" : ""}><span>${esc(e.t)}</span></label>${e.p ? `<div class="row" style="margin:0 0 8px 36px"><button class="btn btn-quiet" data-act="pcopy" data-p="${p.id}" data-i="${i}">${svg("copy")} Copier le prompt</button></div>` : ""}</li>`).join("")}</ul>
+      ${n === p.etapes.length ? `<div class="band"><h3>Projet terminé</h3><p class="muted">Note dans ton carnet de bord ce que tu as appris.</p><div class="actions"><a class="btn btn-primary" href="#/carnet">Ouvrir le carnet</a></div></div>` : ""}</div>`;
+  };
+
+  /* Cartes de révision (glossaire, répétition espacée) */
+  let CS = { shown: false };
+  const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
+  const dueCards = () => Object.keys(D.glossaire).filter((id) => !S.cards[id] || S.cards[id].due <= today());
+  views.cartes = () => {
+    const due = dueCards(); const total = Object.keys(D.glossaire).length;
+    if (!due.length) return sub("Cartes de révision", `<div class="empty">${svg("book")}<p>Rien à réviser aujourd'hui. Reviens demain : les cartes reviennent au bon moment.</p><a class="btn btn-primary" href="#/glossaire">Voir le glossaire</a></div>`);
+    const id = due[0]; const [t, d] = D.glossaire[id];
+    return sub("Cartes de révision", `<p class="muted" style="margin-top:12px">${due.length} ${plural(due.length, "carte", "cartes")} à voir sur ${total}. Dis honnêtement si tu savais.</p><div class="band" style="margin-top:24px;min-height:200px"><h2>${esc(t)}</h2>${CS.shown ? `<p style="margin-top:16px">${esc(d)}</p>` : `<p class="muted" style="margin-top:16px">Tu peux la définir avec tes mots ?</p>`}</div><div class="actions">${CS.shown ? `<button class="btn btn-primary" data-act="card-know" data-id="${id}">Je savais</button><button class="btn btn-line" data-act="card-again" data-id="${id}">À revoir</button>` : `<button class="btn btn-primary" data-act="card-show">Voir la définition</button>`}</div>`);
+  };
 
   views.veille = () => sub("Veille", `<p class="muted" style="margin-top:12px">Relevé du ${esc(D.veilleDate)}, chiffres approximatifs. Mise à jour à la main pour l'instant.</p><ul class="items" style="margin-top:24px">${D.veille.map((v) => `<li><h3>${esc(v.titre)}</h3><p style="margin-top:6px">${esc(v.texte)}</p></li>`).join("")}</ul>`);
 
@@ -291,6 +333,14 @@
     else if (a === "rate") { const p = S.prompts.find((x) => x.id === el.dataset.id); const n = Number(el.dataset.n); p.note = p.note === n ? 0 : n; save(); redraw(); }
     else if (a === "del-j") { if (confirm("Supprimer cette note ?")) { S.journal = S.journal.filter((j) => j.id !== el.dataset.id); save(); redraw(); } }
     else if (a === "cl-reset") { S.check = {}; save(); redraw(); }
+    else if (a === "gen-copy") copy(genBuild());
+    else if (a === "gen-save") { const t = genBuild(); if (!t) return; const obj = $("#gen-objectif").value.trim(); S.prompts.push({ id: uid(), titre: obj ? obj.slice(0, 50) : "Prompt généré", texte: t, note: 0 }); touch(); toast("Ajouté à tes prompts"); }
+    else if (a === "pcopy") copy(D.projets.find((p) => p.id === el.dataset.p).etapes[Number(el.dataset.i)].p);
+    else if (a === "card-show") { CS.shown = true; redraw(); }
+    else if (a === "card-know" || a === "card-again") {
+      const id = el.dataset.id; const box = S.cards[id] ? S.cards[id].box : 0; const nb = a === "card-know" ? Math.min(box + 1, INTERVALS.length - 1) : 0;
+      S.cards[id] = { box: nb, due: addDays(today(), a === "card-know" ? INTERVALS[nb] : 1) }; touch(); CS.shown = false; redraw();
+    }
     else if (a === "export") exportData();
     else if (a === "reset") { if (confirm("Effacer toute ta progression, tes prompts et ton carnet ? Cette action est définitive.")) { S = blank(); save(); applyTheme(); toast("Données effacées"); location.hash = "#/"; } }
   });
@@ -298,10 +348,13 @@
     const el = e.target.closest("[data-act]"); if (!el) return; const a = el.dataset.act;
     if (a === "crit") { const id = LS.id; S.exo[id] = S.exo[id] || []; S.exo[id][el.dataset.i] = el.checked; touch(); }
     else if (a === "cl") { S.check[el.dataset.i] = el.checked; save(); }
+    else if (a === "pstep") { const id = el.dataset.p; S.proj[id] = S.proj[id] || []; S.proj[id][el.dataset.i] = el.checked; touch(); redraw(); }
     else if (a === "defi") { S.defi[weekKey()] = el.checked; if (el.checked) { touch(); toast("Défi relevé"); } else save(); }
     else if (a === "theme") { S.theme = el.value; save(); applyTheme(); }
     else if (a === "import") importData(el.files[0]);
   });
+  document.addEventListener("input", (e) => { if (e.target.hasAttribute && e.target.hasAttribute("data-gen")) genUpdate(); });
+  document.addEventListener("change", (e) => { if (e.target.id === "gen-ask") genUpdate(); });
   document.addEventListener("input", (e) => { if (e.target.dataset.act === "pfilter") { promptFilter = e.target.value; const pos = e.target.selectionStart; redraw(); const f = $('[data-act="pfilter"]'); if (f) { f.focus(); f.setSelectionRange(pos, pos); } } });
   document.addEventListener("submit", (e) => {
     const f = e.target.closest("[data-form]"); if (!f) return; e.preventDefault(); const d = new FormData(f); const titre = String(d.get("titre")).trim(); const texte = String(d.get("texte")).trim();
